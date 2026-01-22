@@ -2,43 +2,47 @@
 // https://orm.drizzle.team/docs/sql-schema-declaration
 import {
   boolean,
-  index,
+  bigint,
   mysqlTable,
   text,
   timestamp,
   varchar,
 } from "drizzle-orm/mysql-core";
+import { relations } from "drizzle-orm/relations";
 
-export const posts = mysqlTable(
-  "post",
-  (d) => ({
-    id: d.bigint({ mode: "number" }).primaryKey().autoincrement(),
-    name: d.varchar({ length: 256 }),
-    createdAt: d
-      .timestamp()
+  export const posts = mysqlTable("post", {
+    id: bigint({ mode: "number" })
+      .primaryKey()
+      .autoincrement(),
+    name: varchar("name", { length: 256 }),
+    userId: varchar("user_id", { length: 36 })
+    .notNull()
+    .references(() => user.id, {
+      onDelete: "cascade",
+    }),
+    createdAt: timestamp("created_at", { mode: "date" })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { mode: "date" })
+      .onUpdateNow(),
+  });
+
+
+  export const user = mysqlTable("user", {
+    id: varchar("id", { length: 36 }).primaryKey(),
+    name: text("name").notNull(),
+    email: varchar("email", { length: 255 }).notNull().unique(),
+    emailVerified: boolean("email_verified")
+      .$defaultFn(() => false)
+      .notNull(),
+    image: text("image"),
+    createdAt: timestamp("created_at")
       .$defaultFn(() => /* @__PURE__ */ new Date())
       .notNull(),
-    updatedAt: d.timestamp().onUpdateNow(),
-  }),
-  (t) => [index("name_idx").on(t.name)],
-);
-
-
-export const user = mysqlTable("user", {
-  id: varchar("id", { length: 36 }).primaryKey(),
-  name: text("name").notNull(),
-  email: varchar("email", { length: 255 }).notNull().unique(),
-  emailVerified: boolean("email_verified")
-    .$defaultFn(() => false)
-    .notNull(),
-  image: text("image"),
-  createdAt: timestamp("created_at")
-    .$defaultFn(() => /* @__PURE__ */ new Date())
-    .notNull(),
-  updatedAt: timestamp("updated_at")
-    .$defaultFn(() => /* @__PURE__ */ new Date())
-    .notNull(),
-});
+    updatedAt: timestamp("updated_at")
+      .$defaultFn(() => /* @__PURE__ */ new Date())
+      .notNull(),
+  });
 
 
 export const session = mysqlTable("session", {
@@ -84,3 +88,15 @@ export const verification = mysqlTable("verification", {
     () => /* @__PURE__ */ new Date()
   ),
 });
+
+
+export const userRelations = relations(user, ({ many }) => ({
+  posts: many(posts),
+}));
+
+export const postRelations = relations(posts, ({ one }) => ({
+  user: one(user, {
+    fields: [posts.userId],
+    references: [user.id],
+  }),
+}));

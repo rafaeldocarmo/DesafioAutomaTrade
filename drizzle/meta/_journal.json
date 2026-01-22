@@ -1,0 +1,13 @@
+{
+  "version": "7",
+  "dialect": "mysql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "5",
+      "when": 1769020892950,
+      "tag": "0000_modern_kate_bishop",
+      "breakpoints": true
+    }
+  ]
+}

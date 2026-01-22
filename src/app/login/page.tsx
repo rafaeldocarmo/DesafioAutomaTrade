@@ -1,15 +1,7 @@
 import { redirect } from 'next/navigation';
-import React from 'react'
-import LoginButtons from '~/components/auth/login-buttons';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "~/components/ui/card"
+
 import { getSession } from '~/server/lib/auth';
+import { LoginPageContent } from './_ui/login-page-content';
 
 const LoginPage = async () => {
 
@@ -17,22 +9,7 @@ const LoginPage = async () => {
 
     if(session) redirect('/home')
 
-  return (
-    <div>
-        <Card>
-            <CardHeader>
-                <CardTitle>Crie uma conta</CardTitle>
-                <CardDescription>Usando o método de login que preferir.</CardDescription>
-            </CardHeader>
-            <CardContent>
-                <p>Card Content</p>
-            </CardContent>
-            <CardFooter>
-                <LoginButtons />
-            </CardFooter>
-        </Card>
-    </div>
-  )
+  return <LoginPageContent />
 }
 
 export default LoginPage;
