@@ -1,20 +1,16 @@
 import { redirect } from 'next/navigation';
 import React from 'react'
-import { SignoutButton } from '~/components/auth/signout-button';
 import { getSession } from '~/server/lib/auth';
+import TaskPageContent from './_ui/task-page-content';
+
 
 const Home = async () => {
 
     const session = await getSession()
 
     if(!session) redirect('/login')
-  return (
-    <div>
-        Home
 
-        <SignoutButton />
-    </div>
-  )
+  return <TaskPageContent />
 }
 
 export default Home;

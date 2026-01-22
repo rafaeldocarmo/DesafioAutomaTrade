@@ -14,7 +14,7 @@ import { relations } from "drizzle-orm/relations";
     id: bigint({ mode: "number" })
       .primaryKey()
       .autoincrement(),
-    name: varchar("name", { length: 256 }),
+    name: varchar("name", { length: 256 }).notNull(),
     userId: varchar("user_id", { length: 36 })
     .notNull()
     .references(() => user.id, {

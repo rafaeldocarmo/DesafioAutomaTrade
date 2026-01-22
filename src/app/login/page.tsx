@@ -7,7 +7,7 @@ const LoginPage = async () => {
 
     const session = await getSession();
 
-    if(session) redirect('/home')
+    if(session) redirect('/dashboard/home')
 
   return <LoginPageContent />
 }
