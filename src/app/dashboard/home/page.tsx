@@ -1,9 +1,8 @@
 import { redirect } from 'next/navigation';
 import React from 'react'
-import { SignoutButton } from '~/components/auth/signout-button';
 import { getSession } from '~/server/lib/auth';
-import PostsPage from '../_components/post';
 import DashboardContent from './_ui/home-page-content'
+import { UserProfileCard } from './_ui/user-profile-card';
 
 
 const Home = async () => {
@@ -13,10 +12,8 @@ const Home = async () => {
     if(!session) redirect('/login')
   return (
     <div>
+        
         <DashboardContent />
-        {/* Home
-        <PostsPage />
-        <SignoutButton /> */}
 
     </div>
   )
