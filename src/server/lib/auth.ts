@@ -3,6 +3,7 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { db } from "~/server/db"; // your drizzle instance
 import { env } from "~/env"
 import { headers } from "next/headers";
+import { sendEmail } from "~/email/send-email";
 
 export const auth = betterAuth({
     database: drizzleAdapter(db, {
@@ -11,9 +12,16 @@ export const auth = betterAuth({
     pages:{
         signIn: '/login'
     },
-    emailAndPassword: { 
-        enabled: true, 
-    }, 
+    // emailVerification: {
+    //     sendVerificationEmail: async ({ url, user }) => {
+    //         await sendEmail(url, user)
+    //     },
+    // },
+    emailAndPassword: {
+    	enabled: true,
+        autoSignIn: false,
+        requireEmailVerification: false,
+    },
     socialProviders: { 
         github: { 
             clientId: env.BETTER_AUTH_GITHUB_CLIENT_ID, 

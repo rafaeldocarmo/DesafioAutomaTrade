@@ -1,15 +1,5 @@
-import { redirect } from 'next/navigation';
+import { LoginPageContent } from "./_ui/login-page-content"
 
-import { getSession } from '~/server/lib/auth';
-import { LoginPageContent } from './_ui/login-page-content';
-
-const LoginPage = async () => {
-
-    const session = await getSession();
-
-    if(session) redirect('/dashboard/home')
-
+export default function Page() {
   return <LoginPageContent />
 }
-
-export default LoginPage;
