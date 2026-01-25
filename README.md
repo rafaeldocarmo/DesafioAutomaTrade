@@ -13,16 +13,6 @@ Aplicação full stack desenvolvida como code challenge utilizando o T3 Stack. O
 - **Tailwind CSS** - Framework CSS utility-first para estilização responsiva
 - **shadcn/ui** - Biblioteca de componentes React acessíveis e customizáveis
 
-## 🎯 Objetivo do Projeto
-
-Este projeto foi desenvolvido como desafio técnico para demonstrar competência em:
-- Arquitetura full stack com tipagem forte
-- Autenticação e autorização
-- CRUD completo com validação
-- Boas práticas de organização de código
-- Uso de tecnologias modernas do ecossistema TypeScript/React
-
-A aplicação permite que usuários autenticados gerenciem suas próprias tarefas, com isolamento completo de dados entre usuários.
 
 ## 🔐 Autenticação
 
@@ -39,7 +29,7 @@ A autenticação é implementada usando **Better Auth** com adaptador Drizzle pa
 ### Validação
 
 - Backend: Validação de dados via Better Auth e Zod nos procedures tRPC
-- Frontend: Validação HTML5 nativa nos formulários
+- Frontend: Validação de dados Zod e HTML5 nativa nos formulários
 
 ### Estrutura
 
@@ -115,6 +105,7 @@ A tipagem é garantida através de:
 ### Validação com Zod
 
 Zod é utilizado como schema único de validação:
+- **Frontend**: Todos os formulários validam inputs com schemas Zod
 - **Backend**: Todos os procedures tRPC validam inputs com schemas Zod
 - **Reutilização**: Os mesmos schemas podem ser compartilhados entre frontend e backend (atualmente usado apenas no backend)
 
@@ -247,35 +238,5 @@ src/
 - `npm run db:generate` - Gera migrations do Drizzle
 - `npm run db:push` - Aplica schema diretamente no banco
 - `npm run db:studio` - Abre Drizzle Studio (interface visual do banco)
-
-## 📝 Observações Finais
-
-### Limitações Conhecidas
-
-- **Validação Frontend**: Os formulários de autenticação utilizam validação HTML5 nativa. A integração completa com Zod no frontend (via react-hook-form) pode ser implementada para melhorar a experiência do usuário.
-
-- **Proteção de Rotas**: A proteção de rotas é feita manualmente em cada página do dashboard. A implementação de um middleware Next.js centralizado melhoraria a manutenibilidade.
-
-- **Nomenclatura**: O schema do banco utiliza a tabela `post` para representar tarefas. Uma refatoração para renomear para `task` melhoraria a semântica do código.
-
-### Melhorias Futuras
-
-- Implementar validação Zod completa no frontend (react-hook-form + zodResolver)
-- Criar middleware Next.js para proteção automática de rotas
-- Adicionar testes unitários e de integração
-- Implementar paginação nas listagens
-- Adicionar filtros e busca nas tarefas
-- Melhorar tratamento de erros com mensagens mais específicas
-- Implementar loading states mais granulares
-
-### Próximos Passos
-
-1. Refatorar nomenclatura de `post` para `task` no schema e routers
-2. Adicionar validação Zod nos formulários do frontend
-3. Implementar middleware de proteção de rotas
-4. Adicionar testes automatizados
-5. Melhorar documentação de API (se necessário)
-
----
 
 **Desenvolvido como Code Challenge Full Stack utilizando T3 Stack**
