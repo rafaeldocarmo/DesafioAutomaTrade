@@ -18,11 +18,14 @@ import {
 import { Input } from "~/components/ui/input"
 import Link from "next/link"
 import LoginButtons from "./auth/login-buttons"
+import z from "zod"
 
-export type LoginInput = {
-  email: string
-  password: string
-}
+const loginSchema = z.object({
+    email: z.string().email(),
+    password: z.string().min(8),
+})
+
+export type LoginInput = z.infer<typeof loginSchema>
 
 type LoginFormProps = {
   onLogin: (data: LoginInput) => void
@@ -35,15 +38,23 @@ export function LoginForm({
 }: LoginFormProps) {
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault()
+  e.preventDefault()
 
-    const formData = new FormData(e.currentTarget)
+  const formData = new FormData(e.currentTarget)
 
-    onLogin({
-      email: formData.get("email") as string,
-      password: formData.get("password") as string,
-    })
+  const parsed = loginSchema.safeParse({
+    email: formData.get("email"),
+    password: formData.get("password"),
+  })
+
+  if (!parsed.success) {
+    console.log(parsed.error.flatten().fieldErrors)
+    return
   }
+
+  onLogin(parsed.data)
+}
+
 
   return (
     <div className={cn("flex flex-col gap-6", className)} {...props}>

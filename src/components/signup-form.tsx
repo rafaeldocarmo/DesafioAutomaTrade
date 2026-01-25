@@ -14,13 +14,21 @@ import {
 } from "~/components/ui/field"
 import { Input } from "~/components/ui/input"
 import LoginButtons from "./auth/login-buttons"
+import { z } from "zod"
 
-export type SignupInput = {
-  name: string
-  email: string
-  password: string
-  confirmPassword: string
-}
+const signupSchema = z
+  .object({
+    name: z.string().min(1),
+    email: z.string().email(),
+    password: z.string().min(8),
+    confirmPassword: z.string(),
+  })
+  .refine((data) => data.password === data.confirmPassword, {
+    path: ["confirmPassword"],
+    message: "Passwords do not match",
+  })
+
+export type SignupInput = z.infer<typeof signupSchema>
 
 type SignupFormProps = {
   onSignup: (data: SignupInput) => void
@@ -28,18 +36,26 @@ type SignupFormProps = {
 
 export function SignupForm({ onSignup, ...props }: SignupFormProps) {
 
-  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    
-    const formData = new FormData(e.currentTarget)
+function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+  e.preventDefault()
 
-    onSignup({
-      name: formData.get("name") as string,
-      email: formData.get("email") as string,
-      password: formData.get("password") as string,
-      confirmPassword: formData.get("confirm-password") as string,
-    })
+  const formData = new FormData(e.currentTarget)
+
+  const parsed = signupSchema.safeParse({
+    name: formData.get("name"),
+    email: formData.get("email"),
+    password: formData.get("password"),
+    confirmPassword: formData.get("confirm-password"),
+  })
+
+  if (!parsed.success) {
+    console.log(parsed.error.flatten().fieldErrors)
+    return
   }
+
+  onSignup(parsed.data)
+}
+
 
   return (
     <Card {...props}>

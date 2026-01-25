@@ -10,6 +10,11 @@ import {
 import { Input } from "~/components/ui/input";
 import { Button } from "~/components/ui/button";
 import { ActionDataTable } from "~/components/action-data-table"
+import { z } from "zod";
+
+const postSchema = z.object({
+  name: z.string().min(1, "O nome da task é obrigatório"),
+});
 
 type Post = {
   id: number;
@@ -60,17 +65,25 @@ export default function PostsPage() {
   }
 
   function handleSubmit() {
-    if (!name.trim()) return;
+    const parsed = postSchema.safeParse({ name });
+
+    if (!parsed.success) {
+      console.log(parsed.error.flatten().fieldErrors);
+      return;
+    }
 
     if (postIdToUpdate) {
       updatePost.mutate({
         id: postIdToUpdate,
-        name,
+        name: parsed.data.name,
       });
     } else {
-      createPost.mutate({ name });
+      createPost.mutate({
+        name: parsed.data.name,
+      });
     }
   }
+
 
   function handleCancelEdit() {
     setPostIdToUpdate(null);
