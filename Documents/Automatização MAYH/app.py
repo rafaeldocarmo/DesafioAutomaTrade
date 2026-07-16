@@ -27,14 +27,20 @@ def listar_jornadas():
         d for d in os.listdir(pasta_extracoes)
         if os.path.isdir(os.path.join(pasta_extracoes, d, "falhas"))
     ]
-    return sorted(jornadas)
+    jornadas = sorted(jornadas)
+    # Adiciona opção combinada se ambas existirem
+    if "Base Móvel" in jornadas and "Cross Sell" in jornadas:
+        jornadas.append("Base + Cross Sell")
+    return jornadas
 
 @st.cache_data(show_spinner="Carregando dados...")
 def carregar_dados(jornada: str):
     base = os.path.dirname(os.path.abspath(__file__))
-    base_extr = os.path.join(base, "extrações", jornada)
+    jornadas_combo = ["Base Móvel", "Cross Sell"] if jornada == "Base + Cross Sell" else [jornada]
 
-    arquivos_falhas = sorted(glob.glob(os.path.join(base_extr, "falhas/*.csv")))
+    arquivos_falhas = []
+    for _j in jornadas_combo:
+        arquivos_falhas += sorted(glob.glob(os.path.join(base, "extrações", _j, "falhas/*.csv")))
     df_falhas = pd.concat(
         [pd.read_csv(f) for f in arquivos_falhas],
         ignore_index=True
@@ -104,7 +110,9 @@ def carregar_dados(jornada: str):
     )
 
     # Sucessos por mês (mesmo denominador do pipeline)
-    arquivos_suc = sorted(glob.glob(os.path.join(base_extr, "sucessos/*.csv")))
+    arquivos_suc = []
+    for _j in jornadas_combo:
+        arquivos_suc += sorted(glob.glob(os.path.join(base, "extrações", _j, "sucessos/*.csv")))
     partes_suc = []
     for f in arquivos_suc:
         mes = mes_do_arquivo(f)
@@ -223,7 +231,8 @@ aba_consolidado, aba_distribuicao, aba_erros, aba_defeitos = st.tabs(["📊 Cons
 
 with aba_consolidado:
     base = os.path.dirname(os.path.abspath(__file__))
-    dashboard_path = os.path.join(base, f"dashboard_{jornada_escolhida}.png")
+    _nome_dash = jornada_escolhida.replace(" + ", "_").replace(" ", "_")
+    dashboard_path = os.path.join(base, f"dashboard_{_nome_dash}.png")
     if os.path.exists(dashboard_path):
         import base64
         img_b64 = base64.b64encode(open(dashboard_path, "rb").read()).decode()
@@ -272,7 +281,7 @@ with aba_consolidado:
         </script>
         """, height=900)
         st.download_button("⬇ Baixar PNG", data=img_bytes,
-                           file_name=f"dashboard_{jornada_escolhida}.png", mime="image/png")
+                           file_name=f"dashboard_{_nome_dash}.png", mime="image/png")
     else:
         st.warning("Dashboard não encontrado. Rode: `python pipeline.py \"Nome da Jornada\"`")
 

@@ -12,9 +12,11 @@ import glob, os, sys
 # Uso: python pipeline.py "Base Móvel"   ou   python pipeline.py "Cross Sell"
 # Uso: python pipeline.py "Base Móvel" [mes_numero]
 # Ex:  python pipeline.py "Base Móvel" 5   → gera dashboard do mês 5 (maio)
-JORNADA   = sys.argv[1] if len(sys.argv) > 1 else "Base Móvel"
-BASE_EXTR = os.path.join("extrações", JORNADA)
-print(f"Jornada: {JORNADA}  |  Pasta: {BASE_EXTR}")
+JORNADA = sys.argv[1] if len(sys.argv) > 1 else "Base Móvel"
+
+# "Base + Cross Sell" combina as duas jornadas
+JORNADAS_COMBO = ["Base Móvel", "Cross Sell"] if JORNADA == "Base + Cross Sell" else [JORNADA]
+print(f"Jornada: {JORNADA}  |  Pastas: {', '.join(JORNADAS_COMBO)}")
 
 # Convenção de nome: extrações/<Jornada>/falhas/RelatorioDeFalhas_jan26.csv
 #                   extrações/<Jornada>/sucessos/RelatorioDeSucessos_jan26.csv
@@ -29,42 +31,46 @@ def mes_do_arquivo(path):
             return num
     return None
 
-# ── Falhas: lê todos os CSVs da pasta e concatena ────────────────────────
-arquivos_falhas = sorted(glob.glob(os.path.join(BASE_EXTR, "falhas/*.csv")))
-if not arquivos_falhas:
-    raise FileNotFoundError("Nenhum arquivo encontrado em extrações/falhas/")
+# ── Falhas: lê todos os CSVs das pastas e concatena ─────────────────────
+_falhas_parts = []
+for _j in JORNADAS_COMBO:
+    _arqs = sorted(glob.glob(os.path.join("extrações", _j, "falhas/*.csv")))
+    if not _arqs:
+        raise FileNotFoundError(f"Nenhum arquivo encontrado em extrações/{_j}/falhas/")
+    _falhas_parts.extend(_arqs)
+    print(f"  [{_j}] falhas: {len(_arqs)} arquivo(s)")
 
-df_falhas = pd.concat(
-    [pd.read_csv(f) for f in arquivos_falhas],
-    ignore_index=True
-)
+df_falhas = pd.concat([pd.read_csv(f) for f in _falhas_parts], ignore_index=True)
 df_falhas["CreatedDate"] = pd.to_datetime(df_falhas["CreatedDate"], utc=True, errors="coerce")
-print(f"Falhas carregadas: {len(arquivos_falhas)} arquivo(s), {len(df_falhas):,} linhas")
+print(f"Falhas carregadas: {len(_falhas_parts)} arquivo(s), {len(df_falhas):,} linhas")
 
 # ── Octane: sempre o arquivo mais recente (snapshot atual) ───────────────
 df_dft = pd.read_excel("RelatorioDFTOctane.xlsx")
 df_us  = pd.read_excel("RelatorioUSOctane.xlsx")
 
-# ── Sucessos: lê todos os CSVs da pasta, deriva mês do nome do arquivo ───
-arquivos_suc = sorted(glob.glob(os.path.join(BASE_EXTR, "sucessos/*.csv")))
-if not arquivos_suc:
-    raise FileNotFoundError("Nenhum arquivo encontrado em extrações/sucessos/")
-
+# ── Sucessos: lê todos os CSVs das pastas, deriva mês do nome do arquivo ─
 partes_suc = []
-for f in arquivos_suc:
-    mes = mes_do_arquivo(f)
-    if mes is None:
-        print(f"  AVISO: não foi possível determinar o mês de '{f}', ignorando.")
-        continue
-    df_tmp = pd.read_csv(f).rename(columns={"expr0": "Sucessos"})
-    df_tmp["Mes"] = mes
-    partes_suc.append(df_tmp[["Mes", "Sucessos"]])
+_suc_count = 0
+for _j in JORNADAS_COMBO:
+    _arqs_suc = sorted(glob.glob(os.path.join("extrações", _j, "sucessos/*.csv")))
+    if not _arqs_suc:
+        raise FileNotFoundError(f"Nenhum arquivo encontrado em extrações/{_j}/sucessos/")
+    for f in _arqs_suc:
+        mes = mes_do_arquivo(f)
+        if mes is None:
+            print(f"  AVISO: não foi possível determinar o mês de '{f}', ignorando.")
+            continue
+        df_tmp = pd.read_csv(f).rename(columns={"expr0": "Sucessos"})
+        df_tmp["Mes"] = mes
+        partes_suc.append(df_tmp[["Mes", "Sucessos"]])
+    _suc_count += len(_arqs_suc)
+    print(f"  [{_j}] sucessos: {len(_arqs_suc)} arquivo(s)")
 
 sucessos_mes = (
     pd.concat(partes_suc, ignore_index=True)
     .groupby("Mes")["Sucessos"].sum()
 )
-print(f"Sucessos carregados: {len(arquivos_suc)} arquivo(s)")
+print(f"Sucessos carregados: {_suc_count} arquivo(s)")
 
 # ── 2. Renomear colunas longas das falhas ───────────────────────────────────
 
@@ -385,21 +391,46 @@ falta_assoc = df_mes[
     ~_outros_mask
 ]
 
-# Planejamento de Redução: DFTs com milestone futuro
+# Planejamento de Redução: DFTs com milestone futuro (pro-rate por dia de entrega)
+import calendar as _cal
+
 _ms_future = pd.to_datetime(em_trat["DFT_BugfixMilestone"], utc=True, errors="coerce")
 plan_futuro = em_trat[_ms_future > hoje].copy()
-plan_futuro["MilestoneDate"] = _ms_future[plan_futuro.index].dt.normalize()
+plan_futuro["MilestoneDate"] = _ms_future[plan_futuro.index].dt.tz_convert("America/Sao_Paulo").dt.normalize()
 
-reducao = (
+# Por DFT: contagem de pedidos e % bruta
+dft_counts = (
     plan_futuro.groupby(["MilestoneDate", "DefectNumber__c"])
     .size().reset_index(name="n")
-    .groupby("MilestoneDate")
-    .agg(
-        DFTs=("DefectNumber__c", lambda x: "\n".join(f"DFT{int(v)}" for v in sorted(x.unique()))),
-        n=("n", "sum")
-    ).reset_index().sort_values("MilestoneDate")
 )
-reducao["Pct"] = reducao["n"] / total_mes * 100
+dft_counts["Pct_bruta"] = dft_counts["n"] / total_mes * 100
+
+# Pro-rate: fração do mês restante após o milestone
+def _prorate(ms_date):
+    """Fração de dias restantes no mês após a data de entrega."""
+    dias_no_mes = _cal.monthrange(ms_date.year, ms_date.month)[1]
+    dias_restantes = dias_no_mes - ms_date.day
+    return max(dias_restantes, 0) / dias_no_mes
+
+dft_counts["ProRate"]   = dft_counts["MilestoneDate"].apply(
+    lambda d: _prorate(d.to_pydatetime())
+)
+dft_counts["Pct_mes"]   = dft_counts["Pct_bruta"] * dft_counts["ProRate"]   # redução no mês de entrega
+dft_counts["Pct_plena"] = dft_counts["Pct_bruta"]                            # redução nos meses seguintes
+
+reducao = (
+    dft_counts.groupby("MilestoneDate")
+    .agg(
+        DFTs      =("DefectNumber__c", lambda x: "\n".join(f"DFT{int(v)}" for v in sorted(x.unique()))),
+        n         =("n", "sum"),
+        Pct_mes   =("Pct_mes",   "sum"),
+        Pct_plena =("Pct_plena", "sum"),
+    )
+    .reset_index()
+    .sort_values("MilestoneDate")
+)
+# Pct exibida na tabela = redução plena (meses seguintes ao milestone)
+reducao["Pct"] = reducao["Pct_plena"]
 
 # ── Verificação de cobertura ──────────────────────────────────────────────────
 soma = len(em_trat) + len(resolvido) + len(pontual) + len(falta_assoc) + len(tratado) + len(mops) + len(outros_times)
@@ -433,7 +464,7 @@ dist_rows = [
     ("Em avaliação de eficácia",                    f"{pct(len(tratado)):.2f}%",         0, False),
     ("Em Avaliação por MOPs",                       f"{pct(len(mops)):.2f}%",            0, False),
     ("Em avaliação - Outros times",                 f"{pct(len(outros_times)):.2f}%",    0, False),
-    (f"Planejamento Redução ({pct(len(plan_futuro)):.2f}%)", "",                        0, True),
+    (f"Planejamento Redução ({reducao['Pct_plena'].sum():.2f}% pleno)", "",                        0, True),
 ]
 for _, r in reducao.iterrows():
     dist_rows.append((r["MilestoneDate"].strftime("%d/%m/%Y"), "", 1, False))
@@ -528,7 +559,7 @@ pivot["DataProd"] = pivot["DataProd"].fillna("")
 
 # Tipo: abreviar
 pivot["Tipo"] = pivot["DFT_Type"].fillna("").str.strip()
-pivot["Tipo"] = pivot["Tipo"].replace({"User Story": "User Story", "Defect": "Defeito"})
+pivot["Tipo"] = pivot["Tipo"].replace({"User Story": "US", "Defect": "Defeito"})
 
 # ID formatado
 pivot["ID_fmt"] = pivot["DefectNumber__c"].apply(
@@ -770,7 +801,7 @@ for ri in range(len(pivot2_reset_5)):
     bg = COR_W2 if ri % 2 == 0 else COR_G2
 
     tipo     = str(row["DFT_Type"]).strip() if pd.notna(row["DFT_Type"]) else ""
-    tipo_fmt = "User Story" if tipo == "User Story" else "Defeito"
+    tipo_fmt = "US" if tipo == "User Story" else "Defeito"
     id_str   = fmt_id({"DefectNumber__c": row["DefectNumber__c"],
                         "DFT_BugfixMilestone": row["DFT_BugfixMilestone"]})
     ms_fmt   = fmt_milestone(row["DFT_BugfixMilestone"])
@@ -940,7 +971,7 @@ for label, val, subitem, bold_label in dist_items:
 # ── Planejamento Redução ─────────────────────────────────────────────────
 y -= row_h
 cellL(0, y, left_w, row_h,
-      f"Planejamento Redução ({pct(len(plan_futuro)):.2f}%)", COR_RED, COR_W, bold=True, fs=7.5)
+      f"Planejamento Redução ({reducao['Pct_plena'].sum():.2f}% pleno)", COR_RED, COR_W, bold=True, fs=7.5)
 
 # Larguras: data | DFT ID | %
 PLAN_DATE_W = left_w * 0.28
@@ -971,32 +1002,109 @@ for _, r in reducao.iterrows():
 ax_chart.set_axis_on()
 ax_chart.spines[["top", "right"]].set_visible(False)
 
-meses_hist = sorted(resumo.index.tolist())
-vals_hist  = [resumo.loc[m, "Pct"] for m in meses_hist]
+meses_hist  = sorted(resumo.index.tolist())
+vals_hist   = [resumo.loc[m, "Pct"] for m in meses_hist]
 labels_hist = [MESES_LABEL[m] for m in meses_hist]
 
 ax_chart.plot(labels_hist, vals_hist, color="black", linewidth=1.5,
-              marker="o", markersize=4, label="% Falha")
+              marker="o", markersize=4, label="% Falha Real")
 for m, v in zip(labels_hist, vals_hist):
     ax_chart.annotate(f"{v:.2f}%".replace(".", ","), xy=(m, v), xytext=(0, 7),
                        textcoords="offset points", ha="center", fontsize=7)
 
-# Projeção: fallout atual menos Planejamento Redução acumulado, mês a mês
+# ── Linha de expectativa mês-a-mês ───────────────────────────────────────────
+# Para cada mês M: mostra o que foi projetado para M com base no real de M-1
+# Fórmula: expected[M] = actual[M-1] - Pct_mes(DFTs com milestone em M,
+#           pesados pela distribuição de pedidos do mês M-1)
+
+# Todos os pedidos com DFT e milestone preenchidos (qualquer mês)
+_all_dft_ms = df[
+    df["DefectNumber__c"].notna() &
+    (df["DefectNumber__c"] > 0) &
+    (df["DefectNumber__c"] != 999999) &
+    df["DFT_BugfixMilestone"].notna()
+].copy()
+_ms_parsed = pd.to_datetime(_all_dft_ms["DFT_BugfixMilestone"], utc=True, errors="coerce")
+_all_dft_ms = _all_dft_ms[_ms_parsed.notna()].copy()
+_all_dft_ms["_MS_brt"] = _ms_parsed[_all_dft_ms.index].dt.tz_convert("America/Sao_Paulo").dt.normalize()
+_all_dft_ms["_MS_mes"] = _all_dft_ms["_MS_brt"].dt.month
+
+# Milestone por DFT (único por DFT)
+_dft_to_ms = (
+    _all_dft_ms[["DefectNumber__c", "_MS_brt", "_MS_mes"]]
+    .drop_duplicates("DefectNumber__c")
+    .set_index("DefectNumber__c")
+)
+
+# Para cada par (M-1, M) nos meses históricos, calcula a redução esperada para M
+# usando a distribuição de pedidos por DFT no mês M-1
+expect_labels = []
+expect_vals   = []
+
+for i in range(1, len(meses_hist)):
+    m_ant = meses_hist[i - 1]   # mês base (de onde vem o fallout)
+    m     = meses_hist[i]       # mês projetado
+
+    # Pedidos por DFT no mês anterior
+    _n_ant = (
+        df[df["Mes"] == m_ant]
+        .groupby("DefectNumber__c").size()
+    )
+    _total_ant_n = int(resumo.loc[m_ant, "Total"]) if m_ant in resumo.index else max(_n_ant.sum(), 1)
+
+    # Redução esperada: DFTs cujo milestone cai em M
+    red = 0.0
+    for dft_id, row_ms in _dft_to_ms.iterrows():
+        if row_ms["_MS_mes"] != m:
+            continue
+        n = int(_n_ant.get(dft_id, 0))
+        if n == 0:
+            continue
+        pct_bruta = n / _total_ant_n * 100
+        pr = _prorate(row_ms["_MS_brt"].to_pydatetime())
+        red += pct_bruta * pr
+
+    expect_labels.append(MESES_LABEL[m])
+    expect_vals.append(round(max(vals_hist[i - 1] - red, 0), 2))
+
+
+COR_EXPECT = "#E67E22"   # laranja
+
+if len(expect_labels) > 0:
+    # alinha com posições do eixo X (labels_hist + proj_labels[1:])
+    ax_chart.plot(expect_labels, expect_vals, color=COR_EXPECT, linewidth=1.5,
+                  linestyle="--", marker="^", markersize=5, markerfacecolor="white",
+                  label="Expectativa mês anterior")
+    for lbl, v in zip(expect_labels, expect_vals):
+        ax_chart.annotate(f"{v:.2f}%".replace(".", ","), xy=(lbl, v), xytext=(0, -13),
+                           textcoords="offset points", ha="center", fontsize=6, color=COR_EXPECT)
+
+# ── Projeção futura ───────────────────────────────────────────────────────────
 proj_months_num = sorted(set(reducao["MilestoneDate"].dt.month)) if len(reducao) else []
 proj_months_num = [m for m in proj_months_num if m > mes_atual]
+# +2: inclui todos os meses até o último milestone e mais um mês após (efeito pleno)
+_last_ms_mes = proj_months_num[-1] if proj_months_num else mes_atual
+todos_meses_proj = list(range(mes_atual + 1, min(_last_ms_mes + 2, 13))) if proj_months_num else []
 
-proj_labels = [labels_hist[-1]]
-proj_vals   = [vals_hist[-1]]
-cur_val = vals_hist[-1]
-for m in proj_months_num:
-    reducao_mes = reducao.loc[reducao["MilestoneDate"].dt.month == m, "Pct"].sum()
-    cur_val = max(cur_val - reducao_mes, 0)
+proj_labels   = [labels_hist[-1]]
+proj_vals     = [vals_hist[-1]]
+cur_val       = vals_hist[-1]
+# Milestones do mês atual já são plenos em agosto em diante
+pct_acumulada = reducao.loc[reducao["MilestoneDate"].dt.month == mes_atual, "Pct_plena"].sum()
+
+for m in todos_meses_proj:
+    red_mes   = reducao.loc[reducao["MilestoneDate"].dt.month == m, "Pct_mes"].sum()
+    red_plena = reducao.loc[reducao["MilestoneDate"].dt.month == m, "Pct_plena"].sum()
+    cur_val   = max(vals_hist[-1] - pct_acumulada - red_mes, 0)
     proj_labels.append(MESES_LABEL[m])
     proj_vals.append(cur_val)
+    pct_acumulada += red_plena
 
+# ── Desenha linhas ────────────────────────────────────────────────────────────
 if len(proj_labels) > 1:
     ax_chart.plot(proj_labels, proj_vals, color=COR_GRAY, linewidth=2,
-                  linestyle="--", marker="o", markersize=6, markerfacecolor="white")
+                  linestyle="--", marker="o", markersize=6, markerfacecolor="white",
+                  label="Projeção futura")
     ax_chart.annotate(f"{proj_vals[-1]:.2f}%".replace(".", ","),
                        xy=(proj_labels[-1], proj_vals[-1]), xytext=(8, 0),
                        textcoords="offset points", ha="left", va="center", fontsize=8)
@@ -1054,7 +1162,7 @@ for ri in range(len(pivot2_reset)):
     bg = COR_W2 if ri % 2 == 0 else COR_G2
 
     tipo     = str(row["DFT_Type"]).strip() if pd.notna(row["DFT_Type"]) else ""
-    tipo_fmt = "User Story\nStory" if tipo == "User Story" else "Defeito"
+    tipo_fmt = "US" if tipo == "User Story" else "Defeito"
     id_str   = fmt_id({"DefectNumber__c": row["DefectNumber__c"],
                         "DFT_BugfixMilestone": row["DFT_BugfixMilestone"]})
     ms_fmt   = fmt_milestone(row["DFT_BugfixMilestone"])
@@ -1089,7 +1197,7 @@ for ri in range(len(pivot2_reset)):
               f"{pct_m(val, m):.2f}%".replace(".", ","), bg, fs=7)
 
 fig.subplots_adjust(left=0.01, right=0.99, top=0.97, bottom=0.01, hspace=0.18, wspace=0.12)
-nome_arquivo = f"dashboard_{JORNADA}.png"
+nome_arquivo = f"dashboard_{JORNADA.replace(' + ', '_').replace(' ', '_')}.png"
 plt.savefig(nome_arquivo, dpi=150, bbox_inches="tight", pad_inches=0.1)
 plt.close()
 print(f"Dashboard consolidado salvo em {nome_arquivo}")
